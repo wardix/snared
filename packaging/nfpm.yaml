@@ -1,0 +1,43 @@
+name: "snared"
+arch: "${ARCH}"
+platform: "linux"
+version: "${VERSION}"
+section: "net"
+priority: "optional"
+maintainer: "wardix <maintainers@wardix.dev>"
+description: |
+  Ultra-lightweight, general-purpose local IP ban daemon for Linux (nftables)
+  Accepts real-time ban signals over a local Unix domain socket and enforces
+  atomic dual-stack IPv4/IPv6 timeout sets in nftables.
+homepage: "https://github.com/wardix/snared"
+license: "MIT"
+
+contents:
+  - src: ./dist/snared
+    dst: /usr/local/bin/snared
+    file_info:
+      mode: 0755
+  - src: /usr/local/bin/snared
+    dst: /usr/bin/snared
+    type: symlink
+  - src: ./config.example.toml
+    dst: /etc/snared/config.toml
+    type: config|noreplace
+    file_info:
+      mode: 0640
+  - src: ./systemd/snared.service
+    dst: /lib/systemd/system/snared.service
+    file_info:
+      mode: 0644
+  - src: ./deploy/nftables-snared.conf
+    dst: /usr/share/doc/snared/nftables-snared.conf
+    file_info:
+      mode: 0644
+  - src: ./LICENSE
+    dst: /usr/share/doc/snared/LICENSE
+    file_info:
+      mode: 0644
+
+scripts:
+  postinstall: ./packaging/postinstall.sh
+  preremove: ./packaging/preremove.sh

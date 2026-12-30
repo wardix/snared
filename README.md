@@ -40,6 +40,51 @@ Production-ready, copy-pasteable configurations are available under [`examples/`
 - **HAProxy:** [`examples/haproxy/snared.cfg`](examples/haproxy/snared.cfg) (raw `url_reg`, anti-spoofing peer ACLs, native Unix socket + `silent-drop`).
 - **Traefik:** [`examples/traefik/traefik.yml`](examples/traefik/traefik.yml), [`examples/traefik/dynamic-snared.yml`](examples/traefik/dynamic-snared.yml), and [`examples/traefik/snared-tcp-bridge.service`](examples/traefik/snared-tcp-bridge.service).
 
+## Installation
+
+Prebuilt static Linux `musl` binaries (`x86_64`, `aarch64`), Debian/Ubuntu `.deb` packages, and RHEL/Fedora `.rpm` packages are published automatically on tagged releases (`v*`) via GitHub Actions:
+
+```bash
+# Debian / Ubuntu (amd64)
+sudo dpkg -i snared_<version>_amd64.deb
+sudo systemctl enable --now snared
+
+# RHEL / Rocky / Fedora (x86_64)
+sudo rpm -Uvh snared-<version>-1.x86_64.rpm
+sudo systemctl enable --now snared
+```
+
+## Benchmarks
+
+Measured with a stripped release build (`cargo build --release`, `2.7 MB` binary) on Linux `6.12` (`x86_64`, 2 vCPU Intel Xeon Platinum 8481C):
+
+### Idle Memory Footprint
+
+Measured via `/proc/<pid>/status` while `snared` is listening on its Unix domain socket:
+
+| Metric | Measured Value |
+| :--- | :--- |
+| Resident Set Size (`VmRSS`) | **2.6 MB** (2,644 kB) |
+| Private Anonymous Memory (`RssAnon`) | **0.34 MB** (348 kB) |
+| Peak RSS (`VmHWM`) | **2.6 MB** (2,644 kB) |
+| OS Threads | 3 |
+| Stripped Release Binary | 2.7 MB |
+
+### Burst Ban Throughput
+
+Measured with `cargo run --release --example bench_backends` across **50 batches × 128 dual-stack IPv4/IPv6 entries (6,400 total bans)**:
+
+| Backend | Avg / Batch | p50 | p95 | p99 | Total CPU | Throughput |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `NftCliBackend` (`nft -f -` subprocess) | 1,461 µs | 1,454 µs | 1,566 µs | 1,594 µs | 75.9 ms | ~87,556 bans/s |
+| `NetlinkBackend` (binary `AF_NETLINK` batch) | 61 µs | 51 µs | 80 µs | 483 µs | 2.8 ms | ~2,051,242 bans/s |
+
+To reproduce locally:
+
+```bash
+cargo run --release --example bench_backends
+```
+
 ## Roadmap
 
 ### `v0.1.0` (MVP)
