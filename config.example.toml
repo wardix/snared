@@ -107,3 +107,12 @@ enabled = false
 state_path = "/var/lib/snared/state.json"
 # Periodic snapshot interval (set to "0s" to snapshot only on graceful SIGTERM/SIGINT).
 snapshot_interval = "5m"
+
+[report_api]
+# Optional bearer-authenticated local TCP listener for POST /v1/report
+# (useful for Docker containers or backends without Unix socket access). Disabled by default.
+enabled = false
+# Bind address (recommended: loopback 127.0.0.1:9107 or a private container bridge IP).
+listen_addr = "127.0.0.1:9107"
+# Shared secret required in `Authorization: Bearer <token>` (or set via SNARED_REPORT_TOKEN env var).
+bearer_token = ""

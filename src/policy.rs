@@ -60,6 +60,12 @@ impl PolicyEngine {
         }
     }
 
+    /// Returns `true` if `route_key` is explicitly mapped in `[policy.routes]`.
+    pub fn has_route(&self, route_key: &str) -> bool {
+        let trimmed = route_key.trim();
+        !trimmed.is_empty() && self.config.routes.contains_key(trimmed)
+    }
+
     /// Evaluates a signal for `ip` using the current monotonic timestamp.
     pub fn evaluate(
         &self,

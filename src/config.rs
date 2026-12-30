@@ -223,6 +223,27 @@ impl Default for PersistenceConfig {
     }
 }
 
+/// Optional authenticated local TCP listener configuration (`[report_api]`) for `POST /v1/report`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReportApiConfig {
+    /// Whether the local TCP `POST /v1/report` listener is enabled.
+    pub enabled: bool,
+    /// Local TCP bind address (default: `127.0.0.1:9107`).
+    pub listen_addr: SocketAddr,
+    /// Shared secret required in `Authorization: Bearer <token>` when `enabled = true`.
+    pub bearer_token: String,
+}
+
+impl Default for ReportApiConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            listen_addr: SocketAddr::from(([127, 0, 0, 1], 9107)),
+            bearer_token: String::new(),
+        }
+    }
+}
+
 /// Validated runtime configuration for the `snared` daemon.
 #[derive(Debug, Clone)]
 pub struct DaemonConfig {
@@ -270,6 +291,8 @@ pub struct DaemonConfig {
     pub webhook: WebhookConfig,
     /// Optional ban state persistence across restarts.
     pub persistence: PersistenceConfig,
+    /// Optional authenticated local TCP listener for `POST /v1/report`.
+    pub report_api: ReportApiConfig,
 }
 
 impl Default for DaemonConfig {
@@ -299,6 +322,7 @@ impl Default for DaemonConfig {
             metrics: MetricsConfig::default(),
             webhook: WebhookConfig::default(),
             persistence: PersistenceConfig::default(),
+            report_api: ReportApiConfig::default(),
         }
     }
 }
@@ -314,6 +338,7 @@ struct RawConfig {
     metrics: RawMetricsConfig,
     webhook: RawWebhookConfig,
     persistence: RawPersistenceConfig,
+    report_api: RawReportApiConfig,
 }
 
 #[derive(Debug, Deserialize)]
@@ -482,6 +507,24 @@ impl Default for RawPersistenceConfig {
     }
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct RawReportApiConfig {
+    enabled: bool,
+    listen_addr: String,
+    bearer_token: String,
+}
+
+impl Default for RawReportApiConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            listen_addr: "127.0.0.1:9107".to_string(),
+            bearer_token: String::new(),
+        }
+    }
+}
+
 impl Default for RawLoggingConfig {
     fn default() -> Self {
         Self {
@@ -576,6 +619,9 @@ impl DaemonConfig {
         // [persistence]
         let persistence = validate_persistence(raw.persistence)?;
 
+        // [report_api]
+        let report_api = validate_report_api(raw.report_api)?;
+
         Ok(Self {
             socket_path: raw.server.socket_path,
             socket_mode,
@@ -599,6 +645,7 @@ impl DaemonConfig {
             metrics,
             webhook,
             persistence,
+            report_api,
         })
     }
 }
@@ -790,6 +837,34 @@ fn validate_persistence(raw: RawPersistenceConfig) -> Result<PersistenceConfig, 
         enabled: raw.enabled,
         state_path: raw.state_path,
         snapshot_interval,
+    })
+}
+
+fn validate_report_api(raw: RawReportApiConfig) -> Result<ReportApiConfig, ConfigError> {
+    let listen_addr: SocketAddr = raw.listen_addr.trim().parse().map_err(|err| {
+        ConfigError::new(format!(
+            "invalid report_api.listen_addr '{}': {err}",
+            raw.listen_addr
+        ))
+    })?;
+
+    let token = if raw.bearer_token.trim().is_empty() {
+        std::env::var("SNARED_REPORT_TOKEN").unwrap_or_default()
+    } else {
+        raw.bearer_token
+    };
+    let bearer_token = token.trim().to_string();
+
+    if raw.enabled && bearer_token.is_empty() {
+        return Err(ConfigError::new(
+            "report_api.bearer_token (or SNARED_REPORT_TOKEN) must be set when report_api.enabled = true",
+        ));
+    }
+
+    Ok(ReportApiConfig {
+        enabled: raw.enabled,
+        listen_addr,
+        bearer_token,
     })
 }
 
@@ -1307,6 +1382,42 @@ state_path = ""
 [persistence]
 enabled = true
 snapshot_interval = "500ms"
+"#
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn parses_report_api_config_and_requires_bearer_token() {
+        let default_cfg = DaemonConfig::from_toml_str("").unwrap();
+        assert!(!default_cfg.report_api.enabled);
+        assert_eq!(
+            default_cfg.report_api.listen_addr,
+            "127.0.0.1:9107".parse::<SocketAddr>().unwrap()
+        );
+
+        let enabled_cfg = DaemonConfig::from_toml_str(
+            r#"
+[report_api]
+enabled = true
+listen_addr = "127.0.0.1:9199"
+bearer_token = "super-secret-token"
+"#,
+        )
+        .unwrap();
+        assert!(enabled_cfg.report_api.enabled);
+        assert_eq!(
+            enabled_cfg.report_api.listen_addr,
+            "127.0.0.1:9199".parse::<SocketAddr>().unwrap()
+        );
+        assert_eq!(enabled_cfg.report_api.bearer_token, "super-secret-token");
+
+        assert!(DaemonConfig::from_toml_str(
+            r#"
+[report_api]
+enabled = true
+listen_addr = "127.0.0.1:9107"
+bearer_token = ""
 "#
         )
         .is_err());

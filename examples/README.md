@@ -8,6 +8,7 @@ Production-ready, copy-pasteable configurations for forwarding real-time ban sig
 | **Caddy** | [`caddy/Caddyfile`](caddy/Caddyfile) | Yes (`unix//run/snared/snared.sock`) |
 | **HAProxy** | [`haproxy/snared.cfg`](haproxy/snared.cfg) | Yes (`unix@/run/snared/snared.sock`) |
 | **Traefik** | [`traefik/traefik.yml`](traefik/traefik.yml), [`traefik/dynamic-snared.yml`](traefik/dynamic-snared.yml), [`traefik/snared-tcp-bridge.service`](traefik/snared-tcp-bridge.service) | Via loopback `socat` bridge (`127.0.0.1:9109`) |
+| **PHP-FPM / Backends** | [`php-fpm/README.md`](php-fpm/README.md), [`php-fpm/nginx-php-fpm.conf`](php-fpm/nginx-php-fpm.conf), [`php-fpm/snared_report.php`](php-fpm/snared_report.php) | `X-Accel-Redirect` or `POST /v1/report` (Unix / Bearer TCP) |
 
 ## Prerequisites
 
@@ -23,6 +24,7 @@ Production-ready, copy-pasteable configurations for forwarding real-time ban sig
    - `X-Real-IP` (**required**): Single IPv4 or IPv6 address (no ports, no comma-separated lists). Requests with missing or malformed `X-Real-IP` receive `400 Bad Request`.
    - `X-Original-URI` (*optional*): Raw request URI used for structured logs, webhook alerts, and `[policy.routes]` matching.
    - `X-Snared-Profile` (*optional*): Explicit policy profile name (e.g., `instant`, `bruteforce`) overriding route/default policy selection.
+   - `X-Snared-Reason` (*optional*): Application-supplied reason/signal label (e.g., `sqli_probe`, `auth_failed`) for structured logging and `[policy.routes]` matching.
    - Health check endpoint: `GET /healthz` returns `200 OK` (`ok`).
    - Any other path (e.g., `/ban`) records the signal and returns `204 No Content` in microseconds.
 

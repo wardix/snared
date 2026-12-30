@@ -19,7 +19,9 @@ use snared::persistence::{
     restore_persisted_bans, run_periodic_snapshot_worker, snapshot_active_bans,
 };
 use snared::policy::PolicyEngine;
-use snared::server::{bind_unix_socket, build_router, serve_unix, AppState};
+use snared::server::{
+    bind_unix_socket, build_report_tcp_router, build_router, serve_report_tcp, serve_unix, AppState,
+};
 use snared::webhook::{run_webhook_worker, HttpWebhookTransport};
 use snared::worker::{run_batch_worker, BatchWorkerConfig};
 
@@ -62,7 +64,7 @@ async fn main() -> ExitCode {
 
     if cli.check_config {
         println!(
-            "Configuration valid: {} (socket={}, mode={:04o}, backend={}, table=inet {}, chain={}, auto_bootstrap={}, metrics={}, webhook={}, persistence={}, profiles={}, allowlist={})",
+            "Configuration valid: {} (socket={}, mode={:04o}, backend={}, table=inet {}, chain={}, auto_bootstrap={}, metrics={}, webhook={}, persistence={}, report_api={}, profiles={}, allowlist={})",
             cli.config.display(),
             config.socket_path.display(),
             config.socket_mode,
@@ -73,6 +75,7 @@ async fn main() -> ExitCode {
             config.metrics.enabled,
             config.webhook.enabled,
             config.persistence.enabled,
+            config.report_api.enabled,
             config.policy.profiles.len(),
             config.allowlist.len(),
         );
@@ -273,6 +276,7 @@ async fn main() -> ExitCode {
         metrics_enabled = config.metrics.enabled,
         webhook_enabled = config.webhook.enabled,
         persistence_enabled = config.persistence.enabled,
+        report_api_enabled = config.report_api.enabled,
         default_profile = %config.policy.default_profile,
         profiles = config.policy.profiles.len(),
         ban_ttl_secs = config.ban_ttl.as_secs(),
@@ -306,6 +310,23 @@ async fn main() -> ExitCode {
         tx,
         webhook_tx,
     };
+
+    if config.report_api.enabled {
+        let report_addr = config.report_api.listen_addr;
+        let report_router = build_report_tcp_router(
+            state.clone(),
+            Arc::<str>::from(config.report_api.bearer_token.as_str()),
+        );
+        let rx = shutdown_rx.clone();
+        aux_handles.push(tokio::spawn(async move {
+            info!(%report_addr, "authenticated POST /v1/report TCP listener started");
+            if let Err(err) =
+                serve_report_tcp(report_addr, report_router, wait_for_shutdown(rx)).await
+            {
+                error!(%report_addr, error = %err, "report TCP server exited with error");
+            }
+        }));
+    }
 
     let app = build_router(state);
     let serve_result = serve_unix(listener, config.socket_path, app, async move {
